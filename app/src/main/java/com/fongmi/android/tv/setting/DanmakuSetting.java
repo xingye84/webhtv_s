@@ -19,6 +19,7 @@ public class DanmakuSetting {
 
     public static void putLoad(boolean danmakuLoad) {
         Prefers.put("danmaku_load", danmakuLoad);
+        if (danmakuLoad) putShow(true);
     }
 
     public static boolean isAuto() {
