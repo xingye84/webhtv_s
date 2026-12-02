@@ -136,6 +136,7 @@ import com.fongmi.android.tv.ui.custom.CustomKeyDownVod;
 import com.fongmi.android.tv.ui.custom.CustomMovement;
 import com.fongmi.android.tv.ui.custom.CustomSeekView;
 import com.fongmi.android.tv.ui.custom.PlayerOsdController;
+import com.fongmi.android.tv.ui.custom.ProgressLayout;
 import com.fongmi.android.tv.ui.custom.SpaceItemDecoration;
 import com.fongmi.android.tv.ui.dialog.CodecCapabilityDialog;
 import com.fongmi.android.tv.ui.dialog.PlaybackSpeedDialog;
@@ -9703,8 +9704,15 @@ private boolean runtimeSourceOnly;
         } else if (isFullscreen()) {
             exitFullscreen();
         } else {
+            if (!mAudioStageVisible && !isVisible(mBinding.widget.error)
+                    && restorePlaybackFocusOnBack(mBinding.progressLayout, mBinding.video, getCurrentFocus())) return;
             finishVideoPlayback();
         }
+    }
+
+    static boolean restorePlaybackFocusOnBack(ProgressLayout page, View video, View currentFocus) {
+        if (!page.isContent() || currentFocus == null || video.hasFocus() || !video.isShown()) return false;
+        return video.requestFocus() && video.hasFocus();
     }
 
     private void finishVideoPlayback() {
