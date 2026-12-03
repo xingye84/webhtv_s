@@ -19,19 +19,19 @@ public class QRCode {
     private static final float MODULE_RADIUS_RATIO = 0.45f;
 
     public static Bitmap getBitmap(String content, int size, int margin) {
-        return getBitmap(content, size, margin, Color.WHITE, Color.BLACK);
+        return getBitmap(content, size, margin, Color.WHITE, Color.BLACK, Color.BLACK);
     }
 
     public static Bitmap getLightBitmap(String content, int size, int margin) {
-        return getBitmap(content, size, margin, Color.BLACK, Color.WHITE);
+        return getBitmap(content, size, margin, Color.BLACK, Color.WHITE, Color.TRANSPARENT);
     }
 
-    private static Bitmap getBitmap(String content, int size, int margin, int foreground, int finderBackground) {
+    private static Bitmap getBitmap(String content, int size, int margin, int foreground, int finderBackground, int background) {
         try {
             BitMatrix matrix = encode(content, size, margin);
             int quietZone = detectQuietZone(matrix);
             int finderSize = detectFinderPx(matrix, quietZone);
-            return render(matrix, foreground, finderBackground, quietZone, finderSize);
+            return render(matrix, foreground, finderBackground, background, quietZone, finderSize);
         } catch (Exception e) {
             return null;
         }
@@ -54,10 +54,11 @@ public class QRCode {
         return 0;
     }
 
-    private static Bitmap render(BitMatrix matrix, int foreground, int finderBackground, int quietZone, int finderSize) {
+    private static Bitmap render(BitMatrix matrix, int foreground, int finderBackground, int background, int quietZone, int finderSize) {
         int width = matrix.getWidth(), height = matrix.getHeight();
         Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(bitmap);
+        canvas.drawColor(background);
         float moduleSize = finderSize > 0 ? (float) finderSize / FINDER_MODULES : 1;
         int numModules = finderSize > 0 ? Math.round((width - 2f * quietZone) / moduleSize) : 0;
         drawDataModules(canvas, matrix, foreground, quietZone, moduleSize, numModules, width, height);
