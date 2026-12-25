@@ -16,12 +16,28 @@ import com.fongmi.android.tv.player.danmaku.DanmakuFonts;
 import com.fongmi.android.tv.utils.Util;
 import com.fongmi.android.tv.utils.Task;
 import android.os.SystemClock;
+import android.util.Base64;
+
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Future;
 import java.util.function.BiConsumer;
 import com.github.catvod.utils.Prefers;
 
 public class DanmakuSetting {
+
+    private static final String SCOPED_OFFSETS = "danmaku_scoped_offsets";
+    private static final String CLOSED_SERIES = "danmaku_closed_series";
+    private static final String SCOPED_USAGE = "danmaku_scoped_usage";
+    private static final int MAX_OFFSET_RECORDS = 100;
+    private static final int MAX_CLOSED_SERIES = 100;
+    private static final Object SCOPED_SETTINGS_LOCK = new Object();
 
     private static final Object FONT_LOCK = new Object();
     private static final CopyOnWriteArrayList<BiConsumer<String, Typeface>> FONT_LISTENERS = new CopyOnWriteArrayList<>();
@@ -97,6 +113,184 @@ public class DanmakuSetting {
 
     public static void putShow(boolean danmakuShow) {
         Prefers.put("danmaku_show", danmakuShow);
+    }
+
+    public static long getTimeOffsetMs(String seriesKey, String flag, String episodeName) {
+        synchronized (SCOPED_SETTINGS_LOCK) {
+            JSONObject offsets = readObject(SCOPED_OFFSETS);
+            String seriesOffsetKey = seriesOffsetKey(seriesKey);
+            if (offsets.has(seriesOffsetKey)) return clampTimeOffset(offsets.optLong(seriesOffsetKey, 0L));
+            return clampTimeOffset(offsets.optLong(episodeOffsetKey(seriesKey, flag, episodeName), 0L));
+        }
+    }
+
+    public static boolean hasSeriesTimeOffset(String seriesKey) {
+        synchronized (SCOPED_SETTINGS_LOCK) {
+            return readObject(SCOPED_OFFSETS).has(seriesOffsetKey(seriesKey));
+        }
+    }
+
+    public static void putEpisodeTimeOffsetMs(String seriesKey, String flag, String episodeName, long value) {
+        synchronized (SCOPED_SETTINGS_LOCK) {
+            JSONObject offsets = readObject(SCOPED_OFFSETS);
+            JSONObject usage = readObject(SCOPED_USAGE);
+            String key = episodeOffsetKey(seriesKey, flag, episodeName);
+            if (value == 0L) {
+                offsets.remove(key);
+                usage.remove(offsetUsageKey(key));
+            } else {
+                putLong(offsets, key, clampTimeOffset(value));
+                putLong(usage, offsetUsageKey(key), System.currentTimeMillis());
+            }
+            pruneRecords(offsets, usage, "o:", MAX_OFFSET_RECORDS);
+            writeObjects(SCOPED_OFFSETS, offsets, SCOPED_USAGE, usage);
+        }
+    }
+
+    public static void putSeriesTimeOffsetMs(String seriesKey, long value) {
+        synchronized (SCOPED_SETTINGS_LOCK) {
+            JSONObject offsets = readObject(SCOPED_OFFSETS);
+            JSONObject usage = readObject(SCOPED_USAGE);
+            String key = seriesOffsetKey(seriesKey);
+            if (value == 0L) {
+                clearSeriesOffsets(offsets, usage, seriesKey);
+            } else {
+                putLong(offsets, key, clampTimeOffset(value));
+                putLong(usage, offsetUsageKey(key), System.currentTimeMillis());
+            }
+            pruneRecords(offsets, usage, "o:", MAX_OFFSET_RECORDS);
+            writeObjects(SCOPED_OFFSETS, offsets, SCOPED_USAGE, usage);
+        }
+    }
+
+    public static void clearSeriesTimeOffset(String seriesKey) {
+        synchronized (SCOPED_SETTINGS_LOCK) {
+            JSONObject offsets = readObject(SCOPED_OFFSETS);
+            JSONObject usage = readObject(SCOPED_USAGE);
+            String key = seriesOffsetKey(seriesKey);
+            offsets.remove(key);
+            usage.remove(offsetUsageKey(key));
+            writeObjects(SCOPED_OFFSETS, offsets, SCOPED_USAGE, usage);
+        }
+    }
+
+    public static boolean isSeriesDanmakuEnabled(String seriesKey) {
+        synchronized (SCOPED_SETTINGS_LOCK) {
+            return !readObject(CLOSED_SERIES).has(seriesKeyKey(seriesKey));
+        }
+    }
+
+    public static void setSeriesDanmakuEnabled(String seriesKey, boolean enabled) {
+        synchronized (SCOPED_SETTINGS_LOCK) {
+            JSONObject closed = readObject(CLOSED_SERIES);
+            JSONObject usage = readObject(SCOPED_USAGE);
+            String key = seriesKeyKey(seriesKey);
+            if (enabled) {
+                closed.remove(key);
+                usage.remove(closedUsageKey(key));
+            } else {
+                putLong(closed, key, 1L);
+                putLong(usage, closedUsageKey(key), System.currentTimeMillis());
+            }
+            pruneRecords(closed, usage, "c:", MAX_CLOSED_SERIES);
+            writeObjects(CLOSED_SERIES, closed, SCOPED_USAGE, usage);
+        }
+    }
+
+    public static void clearSeriesSettings(String seriesKey) {
+        synchronized (SCOPED_SETTINGS_LOCK) {
+            JSONObject offsets = readObject(SCOPED_OFFSETS);
+            JSONObject usage = readObject(SCOPED_USAGE);
+            clearSeriesOffsets(offsets, usage, seriesKey);
+            JSONObject closed = readObject(CLOSED_SERIES);
+            String closedKey = seriesKeyKey(seriesKey);
+            closed.remove(closedKey);
+            usage.remove(closedUsageKey(closedKey));
+            writeObjects(SCOPED_OFFSETS, offsets, SCOPED_USAGE, usage);
+            writeObject(CLOSED_SERIES, closed);
+        }
+    }
+
+    private static JSONObject readObject(String key) {
+        try {
+            return new JSONObject(Prefers.getString(key, "{}"));
+        } catch (JSONException e) {
+            return new JSONObject();
+        }
+    }
+
+    private static void writeObject(String key, JSONObject value) {
+        Prefers.put(key, value.toString());
+    }
+
+    private static void writeObjects(String firstKey, JSONObject firstValue, String secondKey, JSONObject secondValue) {
+        Prefers.getPrefers().edit().putString(firstKey, firstValue.toString()).putString(secondKey, secondValue.toString()).apply();
+    }
+
+    private static void putLong(JSONObject object, String key, long value) {
+        try {
+            object.put(key, value);
+        } catch (JSONException ignored) {
+        }
+    }
+
+    private static long clampTimeOffset(long value) {
+        return Math.max(-300_000L, Math.min(300_000L, value));
+    }
+
+    private static String seriesOffsetKey(String seriesKey) {
+        return "s:" + encode(seriesKey);
+    }
+
+    private static String episodeOffsetPrefix(String seriesKey) {
+        return "e:" + encode(seriesKey) + ":";
+    }
+
+    private static String episodeOffsetKey(String seriesKey, String flag, String episodeName) {
+        return episodeOffsetPrefix(seriesKey) + encode(flag) + ":" + encode(episodeName);
+    }
+
+    private static String seriesKeyKey(String seriesKey) {
+        return "s:" + encode(seriesKey);
+    }
+
+    private static String offsetUsageKey(String key) {
+        return "o:" + key;
+    }
+
+    private static String closedUsageKey(String key) {
+        return "c:" + key;
+    }
+
+    private static String encode(String value) {
+        return Base64.encodeToString((value == null ? "" : value).getBytes(StandardCharsets.UTF_8), Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
+    }
+
+    private static void clearSeriesOffsets(JSONObject offsets, JSONObject usage, String seriesKey) {
+        String seriesOffset = seriesOffsetKey(seriesKey);
+        String episodePrefix = episodeOffsetPrefix(seriesKey);
+        List<String> removals = new ArrayList<>();
+        Iterator<String> keys = offsets.keys();
+        while (keys.hasNext()) {
+            String key = keys.next();
+            if (key.equals(seriesOffset) || key.startsWith(episodePrefix)) removals.add(key);
+        }
+        for (String key : removals) {
+            offsets.remove(key);
+            usage.remove(offsetUsageKey(key));
+        }
+    }
+
+    private static void pruneRecords(JSONObject records, JSONObject usage, String usagePrefix, int maximum) {
+        if (records.length() <= maximum) return;
+        List<String> keys = new ArrayList<>();
+        Iterator<String> iterator = records.keys();
+        while (iterator.hasNext()) keys.add(iterator.next());
+        keys.sort((left, right) -> Long.compare(usage.optLong(usagePrefix + left, 0L), usage.optLong(usagePrefix + right, 0L)));
+        for (int i = 0; i < keys.size() - maximum; i++) {
+            records.remove(keys.get(i));
+            usage.remove(usagePrefix + keys.get(i));
+        }
     }
 
     public static float getTextScale() {
@@ -546,4 +740,5 @@ public class DanmakuSetting {
                 .setShowSpecial(isShowSpecial())
                 .build();
     }
+
 }

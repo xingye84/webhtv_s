@@ -103,6 +103,16 @@ final class DanmakuSettingPanel {
 
     private void bindTiming() {
         var timing = binding.timing;
+        timing.applySeriesOffset.setOnCheckedChangeListener(null);
+        timing.applySeriesOffset.setVisibility(isPlayerAvailable() ? View.VISIBLE : View.GONE);
+        if (isPlayerAvailable()) {
+            timing.applySeriesOffset.setChecked(player.hasDanmakuSeriesTimeOffset());
+            timing.applySeriesOffset.setOnCheckedChangeListener((button, checked) -> {
+                if (released || !isPlayerAvailable()) return;
+                player.setDanmakuSeriesOffsetEnabled(checked);
+                bindTiming();
+            });
+        }
         setupTimeOffset(timing.timeOffsetSlider, timing.timeOffsetValue, getPlayerTimeOffsetMs());
         setupMs(timing.durationSlider, timing.durationValue, DanmakuSetting.getDurationMs(), DanmakuSetting::putDurationMs);
         setupMs(timing.fixedDurationSlider, timing.fixedDurationValue, DanmakuSetting.getFixedDurationMs(), DanmakuSetting::putFixedDurationMs);
@@ -118,7 +128,10 @@ final class DanmakuSettingPanel {
         slider.addOnChangeListener((source, value, fromUser) -> {
             if (!fromUser || released) return;
             label.setText(formatter.apply(value));
-            if (isPlayerAvailable()) player.setDanmakuTimeOffsetMs((long) value);
+            if (!isPlayerAvailable()) return;
+            player.setDanmakuTimeOffsetMs((long) value);
+            boolean seriesWide = player.hasDanmakuSeriesTimeOffset();
+            if (binding.timing.applySeriesOffset.isChecked() != seriesWide) binding.timing.applySeriesOffset.setChecked(seriesWide);
         });
     }
 

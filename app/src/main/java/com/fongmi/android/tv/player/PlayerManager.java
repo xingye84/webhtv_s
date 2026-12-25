@@ -307,6 +307,9 @@ public class PlayerManager implements ParseCallback {
     private String currentDanmakuKey;
     private String loadingDanmakuKey;
     private volatile long danmakuTimeOffsetMs;
+    private String danmakuSeriesKey = "";
+    private String danmakuEpisodeFlag = "";
+    private String danmakuEpisodeName = "";
     private long danmakuSourceOwnerSequence;
     private volatile long danmakuSourceOwnerToken;
     private volatile long liveDanmakuOwnerToken;
@@ -2255,7 +2258,46 @@ public class PlayerManager implements ParseCallback {
         return danmakuTimeOffsetMs;
     }
 
+    public void setDanmakuScope(String seriesKey, String episodeFlag, String episodeName) {
+        String nextSeriesKey = seriesKey == null ? "" : seriesKey;
+        String nextEpisodeFlag = episodeFlag == null ? "" : episodeFlag;
+        String nextEpisodeName = episodeName == null ? "" : episodeName;
+        if (danmakuSeriesKey.equals(nextSeriesKey) && danmakuEpisodeFlag.equals(nextEpisodeFlag)
+                && danmakuEpisodeName.equals(nextEpisodeName)) return;
+        danmakuSeriesKey = nextSeriesKey;
+        danmakuEpisodeFlag = nextEpisodeFlag;
+        danmakuEpisodeName = nextEpisodeName;
+        applyDanmakuTimeOffsetMs(DanmakuSetting.getTimeOffsetMs(danmakuSeriesKey, danmakuEpisodeFlag, danmakuEpisodeName));
+    }
+
+    public boolean hasDanmakuSeriesTimeOffset() {
+        return DanmakuSetting.hasSeriesTimeOffset(danmakuSeriesKey);
+    }
+
+    public void setDanmakuSeriesOffsetEnabled(boolean enabled) {
+        if (enabled) DanmakuSetting.putSeriesTimeOffsetMs(danmakuSeriesKey, getDanmakuTimeOffsetMs());
+        else DanmakuSetting.clearSeriesTimeOffset(danmakuSeriesKey);
+        applyDanmakuTimeOffsetMs(DanmakuSetting.getTimeOffsetMs(danmakuSeriesKey, danmakuEpisodeFlag, danmakuEpisodeName));
+    }
+
+    public boolean isDanmakuSeriesEnabled() {
+        return DanmakuSetting.isSeriesDanmakuEnabled(danmakuSeriesKey);
+    }
+
+    public void setDanmakuSeriesEnabled(boolean enabled) {
+        DanmakuSetting.setSeriesDanmakuEnabled(danmakuSeriesKey, enabled);
+        if (enabled) DanmakuSetting.putLoad(true);
+        DanmakuSetting.putShow(enabled);
+        setDanmakuEnabled(enabled && DanmakuSetting.isLoad());
+    }
+
     public void setDanmakuTimeOffsetMs(long offsetMs) {
+        if (hasDanmakuSeriesTimeOffset()) DanmakuSetting.putSeriesTimeOffsetMs(danmakuSeriesKey, offsetMs);
+        else DanmakuSetting.putEpisodeTimeOffsetMs(danmakuSeriesKey, danmakuEpisodeFlag, danmakuEpisodeName, offsetMs);
+        applyDanmakuTimeOffsetMs(DanmakuSetting.getTimeOffsetMs(danmakuSeriesKey, danmakuEpisodeFlag, danmakuEpisodeName));
+    }
+
+    private void applyDanmakuTimeOffsetMs(long offsetMs) {
         long clamped = Math.max(-300_000L, Math.min(300_000L, offsetMs));
         if (danmakuTimeOffsetMs == clamped) return;
         danmakuTimeOffsetMs = clamped;
@@ -2302,7 +2344,7 @@ public class PlayerManager implements ParseCallback {
     }
 
     private void resetDanmakuTimeOffset() {
-        setDanmakuTimeOffsetMs(0L);
+        applyDanmakuTimeOffsetMs(DanmakuSetting.getTimeOffsetMs(danmakuSeriesKey, danmakuEpisodeFlag, danmakuEpisodeName));
     }
 
     private void configureDanmakuController(DanmakuController controller) {
