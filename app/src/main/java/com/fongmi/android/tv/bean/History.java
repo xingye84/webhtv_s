@@ -27,6 +27,7 @@ import com.fongmi.android.tv.playback.PlaybackDeleteTombstoneStore;
 import com.fongmi.android.tv.playback.SubtitleSource;
 import com.fongmi.android.tv.playback.TmdbSeasonProgressStore;
 import com.fongmi.android.tv.setting.PlayerSetting;
+import com.fongmi.android.tv.setting.DanmakuSetting;
 import com.fongmi.android.tv.setting.Setting;
 import com.fongmi.android.tv.utils.ResUtil;
 import com.fongmi.android.tv.utils.TmdbLanguagePolicy;
@@ -452,7 +453,9 @@ public class History implements Diffable<History> {
     }
 
     public static void delete(int cid) {
+        List<History> histories = AppDatabase.get().getHistoryDao().findAll(cid);
         int deleted = AppDatabase.get().getHistoryDao().delete(cid);
+        if (deleted > 0) clearDanmakuSettings(histories);
         AppDatabase.get().getTmdbSeasonProgressDao().deleteByCid(cid);
         if (deleted > 0) notifyChanged();
     }
@@ -466,15 +469,28 @@ public class History implements Diffable<History> {
                 cids.add(progress.cid);
             }
             int deleted = 0;
-            for (int cid : cids) deleted += PlaybackProgressWriter.deleteAllFromUser(cid).affected;
+            for (int cid : cids) {
+                int affected = PlaybackProgressWriter.deleteAllFromUser(cid).affected;
+                deleted += affected;
+                if (affected > 0) clearDanmakuSettings(items.stream().filter(item -> item.getCid() == cid).toList());
+            }
             if (deleted > 0) notifyChanged();
         } else {
-            PlaybackProgressWriter.deleteAllFromUser(VodConfig.getCid());
+            List<History> histories = AppDatabase.get().getHistoryDao().findAll(VodConfig.getCid());
+            if (PlaybackProgressWriter.deleteAllFromUser(VodConfig.getCid()).affected > 0) clearDanmakuSettings(histories);
         }
     }
 
     public static void deleteAndSync(int cid) {
-        PlaybackProgressWriter.deleteAllFromUser(cid);
+        List<History> histories = AppDatabase.get().getHistoryDao().findAll(cid);
+        if (PlaybackProgressWriter.deleteAllFromUser(cid).affected > 0) clearDanmakuSettings(histories);
+    }
+
+    private static void clearDanmakuSettings(List<History> histories) {
+        if (histories == null) return;
+        for (History history : histories) {
+            if (history != null) DanmakuSetting.clearSeriesSettings(history.getKey());
+        }
     }
 
     public static void sync(List<History> targets) {
@@ -1427,7 +1443,9 @@ public class History implements Diffable<History> {
             for (Integer cid : cids) {
                 History target = copy();
                 target.setCid(cid);
-                deleted |= PlaybackProgressWriter.deleteFromUser(target).affected > 0;
+                boolean removed = PlaybackProgressWriter.deleteFromUser(target).affected > 0;
+                if (removed) clearDanmakuSettings(AppDatabase.get().getHistoryDao().findAll(cid));
+                deleted |= removed;
             }
             if (deleted) notifyChanged();
             return this;
@@ -1449,10 +1467,13 @@ public class History implements Diffable<History> {
         if (!relatedItems.isEmpty()) {
             deleted = false;
             for (History item : relatedItems) {
-                deleted |= PlaybackProgressWriter.deleteFromUser(item).affected > 0;
+                boolean removed = PlaybackProgressWriter.deleteFromUser(item).affected > 0;
+                if (removed) DanmakuSetting.clearSeriesSettings(item.getKey());
+                deleted |= removed;
             }
         } else {
             deleted = PlaybackProgressWriter.deleteFromUser(this).affected > 0;
+            if (deleted) DanmakuSetting.clearSeriesSettings(getKey());
         }
         if (deleted) notifyChanged();
         return this;

@@ -149,6 +149,7 @@
     <string name="danmaku_duration">Scroll duration</string>
     <string name="danmaku_fixed_duration">Fixed duration</string>
     <string name="danmaku_time_offset">Time offset</string>
+    <string name="danmaku_apply_series_offset">Apply to whole series</string>
     <string name="danmaku_max_on_screen">Max on screen</string>
     <string name="danmaku_scroll_area_ratio">Scroll area</string>
     <string name="danmaku_max_scroll_lines">Max scroll rows</string>

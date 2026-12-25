@@ -100,12 +100,27 @@ public class DanmakuSettingTest {
     @Test
     public void showDefaultsToTrueAndPutLoadEnablesShow() {
         assertTrue(DanmakuSetting.isShow());
+        DanmakuSetting.putLoad(true);
         DanmakuSetting.putShow(false);
+        assertTrue(DanmakuSetting.isLoad());
         assertFalse(DanmakuSetting.isShow());
+
         DanmakuSetting.putLoad(false);
+        assertFalse(DanmakuSetting.isLoad());
         assertFalse(DanmakuSetting.isShow());
+
         DanmakuSetting.putLoad(true);
         assertTrue(DanmakuSetting.isLoad());
+        assertTrue(DanmakuSetting.isShow());
+    }
+
+    @Test
+    public void disablingLoadPreservesDisplayPreference() {
+        DanmakuSetting.putLoad(true);
+        DanmakuSetting.putShow(true);
+        DanmakuSetting.putLoad(false);
+
+        assertFalse(DanmakuSetting.isLoad());
         assertTrue(DanmakuSetting.isShow());
     }
 

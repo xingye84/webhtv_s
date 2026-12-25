@@ -1759,7 +1759,7 @@ private boolean runtimeHasSourceBundle;
     protected void onServiceConnected() {
         SpiderDebug.log("video-flow", "service ready sinceLaunch=%dms key=%s id=%s", getLaunchCost(System.currentTimeMillis()), getKey(), getId());
         player().setDanmakuController(mBinding.exo.getDanmakuController());
-        player().setDanmakuEnabled(DanmakuSetting.isShow());
+        player().setDanmakuEnabled(DanmakuSetting.isLoad() && DanmakuSetting.isSeriesDanmakuEnabled(getHistoryKey()));
         applyPendingPlayerKernel();
         setPlayerKernel();
         setDecode();
@@ -4246,6 +4246,10 @@ private boolean runtimeHasSourceBundle;
 
     private void getPlayer(Flag flag, Episode episode, SiteApi.PreparedVodPlayer prepared) {
         String playFlag = prepareVodEpisodeUi(flag, episode);
+        player().setDanmakuScope(getHistoryKey(), playFlag, episode.getName());
+        boolean seriesDanmakuEnabled = DanmakuSetting.isSeriesDanmakuEnabled(getHistoryKey());
+        DanmakuSetting.putShow(seriesDanmakuEnabled);
+        player().setDanmakuEnabled(DanmakuSetting.isLoad() && seriesDanmakuEnabled);
         SpiderDebug.log("video-flow", "player start key=%s flag=%s episode=%s url=%s", getKey(), playFlag, episode.getName(), episode.getUrl());
         beginPlayerContentRequest(getKey(), playFlag, episode.getUrl());
         mPlaybackFlagKey = playbackFlagKey(flag);
@@ -6788,14 +6792,17 @@ private boolean runtimeHasSourceBundle;
     }
 
     private boolean onDanmakuToggle() {
-        DanmakuSetting.putShow(!DanmakuSetting.isShow());
+        boolean current = player() == null ? DanmakuSetting.isSeriesDanmakuEnabled(getHistoryKey()) : player().isDanmakuSeriesEnabled();
+        boolean enabled = !current;
+        if (player() != null) player().setDanmakuSeriesEnabled(enabled);
+        else DanmakuSetting.setSeriesDanmakuEnabled(getHistoryKey(), enabled);
         applyDanmakuState();
-        Notify.show(DanmakuSetting.isShow() ? R.string.danmaku_show_on : R.string.danmaku_show_off);
+        Notify.show(enabled ? R.string.danmaku_show_on : R.string.danmaku_show_off);
         return true;
     }
 
     private void applyDanmakuState() {
-        boolean show = DanmakuSetting.isShow();
+        boolean show = DanmakuSetting.isLoad() && DanmakuSetting.isSeriesDanmakuEnabled(getHistoryKey());
         if (player() != null) player().setDanmakuEnabled(show);
         mBinding.control.action.danmaku.setSelected(show);
     }
