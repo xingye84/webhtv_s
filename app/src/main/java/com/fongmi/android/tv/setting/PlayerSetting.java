@@ -520,7 +520,7 @@ public class PlayerSetting {
 
     public static boolean isDisplayTime() {
         migrateLegacyOsd();
-        return Prefers.getBoolean(KEY_DISPLAY_TIME);
+        return Prefers.getBoolean(KEY_DISPLAY_TIME, true);
     }
 
     public static void putDisplayTime(boolean displayTime) {
@@ -529,7 +529,7 @@ public class PlayerSetting {
 
     public static boolean isDisplayTraffic() {
         migrateLegacyOsd();
-        return Prefers.getBoolean(KEY_DISPLAY_TRAFFIC);
+        return Prefers.getBoolean(KEY_DISPLAY_TRAFFIC, true);
     }
 
     public static void putDisplayTraffic(boolean displayTraffic) {
@@ -538,7 +538,7 @@ public class PlayerSetting {
 
     public static boolean isDisplaySize() {
         migrateLegacyOsd();
-        return Prefers.getBoolean(KEY_DISPLAY_SIZE, true);
+        return Prefers.getBoolean(KEY_DISPLAY_SIZE);
     }
 
     public static void putDisplaySize(boolean displaySize) {
@@ -565,7 +565,7 @@ public class PlayerSetting {
 
     public static boolean isDisplayTitle() {
         migrateLegacyOsd();
-        return Prefers.getBoolean(KEY_DISPLAY_TITLE, true);
+        return Prefers.getBoolean(KEY_DISPLAY_TITLE);
     }
 
     public static void putDisplayTitle(boolean displayTitle) {

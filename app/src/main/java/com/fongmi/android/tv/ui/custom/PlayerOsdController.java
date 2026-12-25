@@ -962,7 +962,7 @@ public class PlayerOsdController {
     private void setTextSize(float sp) {
         topLeft.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
         if (needsWhiteTextColor(topLeft)) topLeft.setTextColor(0xFFFFFFFF);
-        topRight.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        topRight.setTextSize(TypedValue.COMPLEX_UNIT_SP, Util.isLeanback() ? 20f : sp);
         if (needsWhiteTextColor(topRight)) topRight.setTextColor(0xFFFFFFFF);
         bottomLeft.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
         if (needsWhiteTextColor(bottomLeft)) bottomLeft.setTextColor(0xFFFFFFFF);
