@@ -136,6 +136,7 @@ public class SettingFragment extends BaseFragment implements ConfigListener, Sit
         mBinding.cache.setOnLongClickListener(this::onCacheManage);
         mBinding.backup.setOnClickListener(this::onBackup);
         mBinding.enhance.setOnClickListener(this::onEnhance);
+        mBinding.detail.setOnClickListener(this::onDetail);
         mBinding.tmdb.setOnClickListener(this::onTmdb);
         mBinding.ai.setOnClickListener(this::onAi);
         mBinding.personal.setOnClickListener(this::onPersonal);
@@ -262,6 +263,10 @@ public class SettingFragment extends BaseFragment implements ConfigListener, Sit
 
     private void onEnhance(View view) {
         getRoot().change(3);
+    }
+
+    private void onDetail(View view) {
+        getRoot().change(10);
     }
 
     private void onTmdb(View view) {
