@@ -65,14 +65,16 @@ public class Local implements Process {
      */
     private static File resolveReadable(IHTTPSession session, String requested) throws IOException {
         File rootDir = Path.root().getCanonicalFile();
+        File shared = null;
         if (requested.indexOf(58) < 0) {
-            String name = requested;
-            if (name.startsWith("/")) name = name.substring(1);
-            File shared = contained(rootDir, new File(rootDir, name));
-            if (shared != null) return shared;
+            boolean absolute = requested.startsWith("/");
+            String name = absolute ? requested.substring(1) : requested;
+            shared = contained(rootDir, new File(rootDir, name));
+            // A private file:// URL keeps its leading slash after /file/ is stripped.
+            if (shared != null && (!absolute || shared.exists())) return shared;
         }
-        File external = Path.local(requested).getCanonicalFile();
-        if (isLoopback(session)) return external;
+        if (isLoopback(session)) return Path.local(requested).getCanonicalFile();
+        if (shared != null) return shared;
         throw new SecurityException("Path outside shared storage");
     }
 
