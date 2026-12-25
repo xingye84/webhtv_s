@@ -38,6 +38,7 @@ public class WebDavFileAdapterTest {
             WebDavSnapshot s=d.capture(EnumSet.of(WebDavModule.SPIDER));
             Map<String,WebDavModule> expected=new LinkedHashMap<>();
             expected.put("file/shared/TV",WebDavModule.SPIDER);expected.put("file/shared/TVBox",WebDavModule.SPIDER);expected.put("file/shared/TVData",WebDavModule.SPIDER);
+            expected.put("file/shared/TV/CustomCsp",WebDavModule.CONFIG);
             assertEquals(expected,s.absentImplicitRoots);assertTrue(s.items.isEmpty());assertTrue(s.activeBindings.isEmpty());assertTrue(s.warnings.isEmpty());
             assertEquals(EnumSet.of(WebDavModule.SPIDER),s.completeModules);
             assertEquals(0,Objects.requireNonNull(a.shared.list()).length);assertFalse(a.stage.exists());
@@ -59,7 +60,7 @@ public class WebDavFileAdapterTest {
         Access a=new Access();a.explicit.addAll(Arrays.asList("TV","TVBox","TVData"));
         try(WebDavFileAdapter d=new WebDavFileAdapter(a)){
             WebDavSnapshot s=d.capture(EnumSet.of(WebDavModule.SPIDER));
-            assertTrue(s.absentImplicitRoots.isEmpty());assertEquals(3,s.warnings.size());assertTrue(s.activeBindings.isEmpty());assertTrue(s.items.isEmpty());
+            assertEquals(Map.of("file/shared/TV/CustomCsp", WebDavModule.CONFIG),s.absentImplicitRoots);assertEquals(3,s.warnings.size());assertTrue(s.activeBindings.isEmpty());assertTrue(s.items.isEmpty());
             assertEquals(0,Objects.requireNonNull(a.shared.list()).length);
         }
     }
@@ -67,7 +68,7 @@ public class WebDavFileAdapterTest {
         Access a=new Access();a.custom.add("Other");
         try(WebDavFileAdapter d=new WebDavFileAdapter(a)){
             WebDavSnapshot s=d.capture(EnumSet.of(WebDavModule.SPIDER));
-            assertEquals(new HashSet<>(Arrays.asList("file/shared/TV","file/shared/TVBox","file/shared/TVData")),s.absentImplicitRoots.keySet());
+            assertEquals(Set.of("file/shared/TV", "file/shared/TVBox", "file/shared/TVData", "file/shared/TV/CustomCsp"),s.absentImplicitRoots.keySet());
             assertEquals(1,s.warnings.size());assertFalse(s.absentImplicitRoots.containsKey("file/shared/Other"));assertTrue(s.activeBindings.isEmpty());
             assertEquals(0,Objects.requireNonNull(a.shared.list()).length);
         }
@@ -83,7 +84,7 @@ public class WebDavFileAdapterTest {
     @Test public void allFileGroupsHaveUniqueOwnerAndExcludedFilesStayOut()throws Exception{
         Access a=new Access();a.custom.add("Other");a.learned.addAll(Arrays.asList("sdcard/TV/cookie","app/files/mpv","app/files/wallpaper_main","app/files/login.bin","app/shared_prefs/session.xml","app/no_backup","app/shared_prefs/com.fongmi.android.tv_preferences.xml","app/shared_prefs/git_cloud_tokens.xml"));
         for(String p:Arrays.asList("TV/data","TV/cookie","TVBox/data","TVData/data","Other/data","TV/CustomCsp/a.js","TV/lib/excluded"))a.put(false,p);
-        for(String p:Arrays.asList("files/mpv/mpv.conf","files/mpv/subfont.ttf","files/wallpaper_main/a.png","files/wallpaper_cache/a.png","files/login.bin","shared_prefs/session.xml","shared_prefs/com.fongmi.android.tv_preferences.xml","shared_prefs/git_cloud_tokens.xml","no_backup/webdav/settings"))a.put(true,p);
+        for(String p:Arrays.asList("files/CustomCsp/a.js","files/mpv/mpv.conf","files/mpv/subfont.ttf","files/wallpaper_main/a.png","files/wallpaper_cache/a.png","files/login.bin","shared_prefs/session.xml","shared_prefs/com.fongmi.android.tv_preferences.xml","shared_prefs/git_cloud_tokens.xml","no_backup/webdav/settings"))a.put(true,p);
         a.prefs.put("session",Collections.singletonMap("long",Long.MAX_VALUE));a.tokens.put("account","secret");
         try(WebDavFileAdapter d=new WebDavFileAdapter(a)){WebDavSnapshot s=d.capture(EnumSet.allOf(WebDavModule.class));
             for(String key:Arrays.asList("file/shared/TV/data","file/shared/TVBox/data","file/shared/TVData/data","file/shared/Other/data","file/shared/TV/CustomCsp/a.js","file/login/sdcard/TV/cookie","file/mpv/mpv.conf","file/wallpaper/wallpaper_main/a.png","file/login/app/files/login.bin","file/login/app/shared_prefs/session.xml"))assertTrue(key,s.items.containsKey(key));
@@ -91,8 +92,34 @@ public class WebDavFileAdapterTest {
         }
     }
     @Test public void customCspAliasesDoNotLeakOtherModules()throws Exception{
-        Access a=new Access();a.put(false,"TV/CustomCsp/a.js");a.put(false,"TV/other");a.put(true,"files/mpv/mpv.conf");a.learned.add("app/files/mpv");
+        Access a=new Access();a.put(true,"files/CustomCsp/a.js");a.put(false,"TV/other");a.put(true,"files/mpv/mpv.conf");a.learned.add("app/files/mpv");
         try(WebDavFileAdapter d=new WebDavFileAdapter(a)){for(WebDavModule m:Arrays.asList(WebDavModule.CONFIG,WebDavModule.WEB_HOME)){WebDavSnapshot s=d.capture(EnumSet.of(m));assertEquals(1,s.items.size());assertEquals(WebDavModule.CONFIG,s.items.values().iterator().next().module);}assertTrue(d.capture(EnumSet.of(WebDavModule.LOGIN_STATE)).items.isEmpty());assertTrue(d.capture(EnumSet.of(WebDavModule.HISTORY)).items.isEmpty());}
+    }
+
+    @Test public void privateSiteInjectionRoundTripsWithItsExistingWireKey() throws Exception {
+        Access access = new Access();
+        access.failShared = true;
+        String key = "file/shared/TV/CustomCsp/site/index.html";
+        String privatePath = "files/CustomCsp/site/index.html";
+        String legacyPath = "TV/CustomCsp/site/index.html";
+        access.put(false, legacyPath);
+        Set<WebDavModule> modules = EnumSet.of(WebDavModule.CONFIG, WebDavModule.WEB_HOME);
+        byte[] content = "<h1>Site</h1>".getBytes(StandardCharsets.UTF_8);
+        try (WebDavFileAdapter adapter = new WebDavFileAdapter(access)) {
+            WebDavSnapshot empty = adapter.capture(modules);
+            assertTrue(empty.items.isEmpty());
+            assertEquals(WebDavModule.CONFIG, empty.absentImplicitRoots.get("file/shared/TV/CustomCsp"));
+            WebDavItem peer = new WebDavItem(key, WebDavModule.CONFIG, content, 0, "");
+            assertEquals(Set.of(key), adapter.apply(Map.of(key, peer), Set.of(), empty).applied);
+            assertArrayEquals(content, Files.readAllBytes(new File(access.app, privatePath).toPath()));
+            access.put(true, "files/CustomCsp/site/.write-123.tmp");
+            WebDavSnapshot saved = adapter.capture(modules);
+            assertEquals(Set.of(key), saved.items.keySet());
+            assertArrayEquals(content, Files.readAllBytes(saved.items.get(key).file.toPath()));
+            assertEquals(Set.of(key), adapter.apply(Map.of(), Set.of(key), saved).applied);
+            assertFalse(new File(access.app, privatePath).exists());
+            assertEquals(legacyPath, Files.readString(new File(access.shared, legacyPath).toPath()));
+        }
     }
     @Test public void unchangedFileReusesVerifiedStageButEqualStatsCannotHideEdit() throws Exception {
         Access a = new Access();

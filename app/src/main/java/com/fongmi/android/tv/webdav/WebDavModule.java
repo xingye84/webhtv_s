@@ -1,5 +1,6 @@
 package com.fongmi.android.tv.webdav;
 
+import com.fongmi.android.tv.setting.CustomCspSetting;
 import com.google.gson.JsonObject;
 
 import java.util.HashSet;
@@ -11,6 +12,7 @@ public enum WebDavModule {
     LOGIN_STATE("loginState"), REMOTE_RELAY("remoteRelay"), MPV_CONFIG("mpvConfig"), WALLPAPER("wallpaper");
 
     private final String id;
+    static final String CUSTOM_CSP_KEY = "file/shared/" + CustomCspSetting.ARCHIVE_PATH;
 
     WebDavModule(String id) { this.id = id; }
     public String id() { return id; }
@@ -19,7 +21,7 @@ public enum WebDavModule {
     public static boolean enables(String key, WebDavModule owner, Set<WebDavModule> modules) {
         if (!canonical(key, owner)) return false;
         if (modules.contains(syncOwner(key, owner))) return true;
-        if (sharedCsp(key)) return modules.contains(WEB_HOME) || modules.contains(SPIDER);
+        if (isCustomCspKey(key)) return modules.contains(WEB_HOME) || modules.contains(SPIDER);
         if (key.startsWith("pref/cache/")) return modules.contains(SPIDER);
         if (key.startsWith("pref/accounts/")) return modules.contains(SPIDER) || modules.contains(SETTINGS);
         return false;
@@ -27,7 +29,7 @@ public enum WebDavModule {
 
     public static boolean canonical(String key, WebDavModule owner) {
         if (key == null || owner == null) return false;
-        if (sharedCsp(key)) return owner == CONFIG;
+        if (isCustomCspKey(key)) return owner == CONFIG;
         if (key.equals("pref/cache") || key.startsWith("pref/cache/"))
             return owner == WEB_HOME && digestKey(key, "pref/cache/");
         if (key.equals("pref/accounts") || key.startsWith("pref/accounts/"))
@@ -82,8 +84,8 @@ public enum WebDavModule {
         }
     }
 
-    private static boolean sharedCsp(String key) {
-        return key.equals("file/shared/TV/CustomCsp") || key.startsWith("file/shared/TV/CustomCsp/");
+    public static boolean isCustomCspKey(String key) {
+        return key != null && (key.equals(CUSTOM_CSP_KEY) || key.startsWith(CUSTOM_CSP_KEY + "/"));
     }
 
     private static boolean digestKey(String key, String prefix) {

@@ -469,21 +469,15 @@ public class History implements Diffable<History> {
                 cids.add(progress.cid);
             }
             int deleted = 0;
-            for (int cid : cids) {
-                int affected = PlaybackProgressWriter.deleteAllFromUser(cid).affected;
-                deleted += affected;
-                if (affected > 0) clearDanmakuSettings(items.stream().filter(item -> item.getCid() == cid).toList());
-            }
+            for (int cid : cids) deleted += PlaybackProgressWriter.deleteAllFromUser(cid).affected;
             if (deleted > 0) notifyChanged();
         } else {
-            List<History> histories = AppDatabase.get().getHistoryDao().findAll(VodConfig.getCid());
-            if (PlaybackProgressWriter.deleteAllFromUser(VodConfig.getCid()).affected > 0) clearDanmakuSettings(histories);
+            PlaybackProgressWriter.deleteAllFromUser(VodConfig.getCid());
         }
     }
 
     public static void deleteAndSync(int cid) {
-        List<History> histories = AppDatabase.get().getHistoryDao().findAll(cid);
-        if (PlaybackProgressWriter.deleteAllFromUser(cid).affected > 0) clearDanmakuSettings(histories);
+        PlaybackProgressWriter.deleteAllFromUser(cid);
     }
 
     private static void clearDanmakuSettings(List<History> histories) {
@@ -1443,9 +1437,7 @@ public class History implements Diffable<History> {
             for (Integer cid : cids) {
                 History target = copy();
                 target.setCid(cid);
-                boolean removed = PlaybackProgressWriter.deleteFromUser(target).affected > 0;
-                if (removed) clearDanmakuSettings(AppDatabase.get().getHistoryDao().findAll(cid));
-                deleted |= removed;
+                deleted |= PlaybackProgressWriter.deleteFromUser(target).affected > 0;
             }
             if (deleted) notifyChanged();
             return this;
@@ -1466,14 +1458,9 @@ public class History implements Diffable<History> {
         }
         if (!relatedItems.isEmpty()) {
             deleted = false;
-            for (History item : relatedItems) {
-                boolean removed = PlaybackProgressWriter.deleteFromUser(item).affected > 0;
-                if (removed) DanmakuSetting.clearSeriesSettings(item.getKey());
-                deleted |= removed;
-            }
+            for (History item : relatedItems) deleted |= PlaybackProgressWriter.deleteFromUser(item).affected > 0;
         } else {
             deleted = PlaybackProgressWriter.deleteFromUser(this).affected > 0;
-            if (deleted) DanmakuSetting.clearSeriesSettings(getKey());
         }
         if (deleted) notifyChanged();
         return this;

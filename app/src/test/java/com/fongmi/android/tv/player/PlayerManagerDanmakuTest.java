@@ -45,6 +45,8 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.lang.reflect.Proxy;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -83,6 +85,31 @@ public class PlayerManagerDanmakuTest {
         for (DanmakuController controller : controllers) controller.release();
         for (DanmakuView view : views) view.release();
         for (ActivityController<Activity> activity : activities) activity.pause().stop().destroy();
+    }
+
+    @Test
+    public void seamlessEpisodeEntrypointsSwitchTheScopeBeforeSavingOffsets() throws Exception {
+        for (String flavor : List.of("leanback", "mobile")) {
+            Path activity = Path.of("app/src", flavor, "java/com/fongmi/android/tv/ui/activity/VideoActivity.java");
+            String source = Files.readString(Files.isRegularFile(activity) ? activity : Path.of("..").resolve(activity));
+            String scopeCall = flavor.equals("leanback") ? "applyEpisodeDanmakuScope(" : "setDanmakuScope(";
+            for (String entry : List.of("private boolean advanceOffsetPreloadedNext(", "private void applyVodEpisodeQueue(")) {
+                int start = source.indexOf(entry);
+                int end = source.indexOf("\n    }", start);
+                assertTrue(flavor + " " + entry, start >= 0 && end > start);
+                assertTrue(flavor + " " + entry, source.substring(start, end).contains(scopeCall));
+            }
+        }
+
+        DanmakuSetting.putEpisodeTimeOffsetMs("series", "line", "one", 250L);
+        DanmakuSetting.putEpisodeTimeOffsetMs("series", "line", "two", 500L);
+        manager.setDanmakuScope("series", "line", "one");
+        assertEquals(250L, manager.getDanmakuTimeOffsetMs());
+        manager.setDanmakuScope("series", "line", "two");
+        assertEquals(500L, manager.getDanmakuTimeOffsetMs());
+        manager.setDanmakuTimeOffsetMs(750L);
+        assertEquals(250L, DanmakuSetting.getTimeOffsetMs("series", "line", "one"));
+        assertEquals(750L, DanmakuSetting.getTimeOffsetMs("series", "line", "two"));
     }
 
     @Test

@@ -888,7 +888,7 @@ public class WebDavRuntimeDialogTest {
     @Test public void permissionRequirementUsesSelectedModulesAndLearnedSharedRoots() throws Exception {
         java.lang.reflect.Method method=com.fongmi.android.tv.ui.dialog.WebDavSyncDialog.class.getDeclaredMethod("needsFilePermission",java.util.Set.class,java.util.List.class,boolean.class); method.setAccessible(true);
         for(WebDavModule module:WebDavModule.values()) {
-            boolean shared=module==WebDavModule.CONFIG || module==WebDavModule.WEB_HOME || module==WebDavModule.SPIDER;
+            boolean shared=module==WebDavModule.SPIDER;
             assertEquals(module.name(),shared,method.invoke(null,java.util.EnumSet.of(module),java.util.Arrays.asList("app/files/login"),false));
             assertEquals(false,method.invoke(null,java.util.EnumSet.of(module),java.util.Arrays.asList("sdcard/login"),true));
         }

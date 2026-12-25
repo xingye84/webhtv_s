@@ -42,7 +42,8 @@ import java.util.stream.Stream;
 public class CustomCspSetting {
 
     public static final String ARCHIVE_PATH = "TV/CustomCsp";
-    private static final String PRIVATE_DIR = "CustomCsp";
+    public static final String PRIVATE_DIR = "CustomCsp";
+    private static final String WRITE_TEMP_PREFIX = ".write-";
     private static final String PORTABLE_URL = "file://" + ARCHIVE_PATH + "/";
     private static final String REGISTRY = "registry.json";
     private static final String PREFIX = "__custom_csp_";
@@ -339,7 +340,7 @@ public class CustomCspSetting {
         java.nio.file.Path temp = null;
         try {
             java.nio.file.Path parent = Files.createDirectories(target.toPath().getParent());
-            temp = Files.createTempFile(parent, ".write-", ".tmp");
+            temp = Files.createTempFile(parent, WRITE_TEMP_PREFIX, ".tmp");
             Files.write(temp, text.getBytes(StandardCharsets.UTF_8));
             Files.move(temp, target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         } catch (IOException e) {
@@ -347,6 +348,10 @@ public class CustomCspSetting {
         } finally {
             if (temp != null) temp.toFile().delete();
         }
+    }
+
+    public static boolean isWriteTemporaryFile(String name) {
+        return name.startsWith(WRITE_TEMP_PREFIX) && name.endsWith(".tmp");
     }
 
     private static IllegalStateException writeError(File file, IOException cause) {

@@ -4,7 +4,10 @@ import androidx.room.Room;
 
 import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.bean.History;
+import com.fongmi.android.tv.bean.TmdbSeasonProgress;
 import com.fongmi.android.tv.db.AppDatabase;
+import com.fongmi.android.tv.setting.DanmakuSetting;
+import com.fongmi.android.tv.setting.Setting;
 import com.github.catvod.Init;
 
 import org.junit.After;
@@ -49,6 +52,37 @@ public class HistoryWriteQueueTest {
         awaitWrites();
         database.close();
         ReflectionHelpers.setStaticField(AppDatabase.class, "instance", null);
+    }
+
+    @Test
+    public void deletingAnAggregatedSeasonOnlyClearsDanmakuForDeletedHistoryRows() {
+        Setting.putGlobalHistoryMode(Setting.GLOBAL_HISTORY_AUTO);
+        Setting.putTmdbConfig("{\"apiKey\":\"test-key\"}");
+        History removed = playback(3, 1200, 100);
+        History restored = playback(4, 1300, 100);
+        restored.setKey("other@@@series@@@7");
+        History unrelated = playback(2, 1400, 100);
+        unrelated.setKey("site@@@other-series@@@7");
+        unrelated.setTmdbId(99);
+        for (History row : List.of(removed, restored, unrelated)) {
+            database.getHistoryDao().insertOrUpdate(row);
+            DanmakuSetting.putSeriesTimeOffsetMs(row.getKey(), 500L);
+            DanmakuSetting.setSeriesDanmakuEnabled(row.getKey(), false);
+        }
+        database.getTmdbSeasonProgressDao().insertOrUpdate(TmdbSeasonProgress.of(
+                7, "tv", 88, 1, 1, 700, 100, restored.getKey()));
+
+        removed.deleteDisplayItem();
+
+        assertNull(History.find(7, removed.getKey()));
+        assertFalse(DanmakuSetting.hasSeriesTimeOffset(removed.getKey()));
+        assertTrue(DanmakuSetting.isSeriesDanmakuEnabled(removed.getKey()));
+        assertEquals(1, History.find(7, restored.getKey()).getTmdbSeasonNumber());
+        assertNotNull(History.find(7, unrelated.getKey()));
+        for (History row : List.of(restored, unrelated)) {
+            assertEquals(500L, DanmakuSetting.getTimeOffsetMs(row.getKey(), "line", "episode"));
+            assertFalse(DanmakuSetting.isSeriesDanmakuEnabled(row.getKey()));
+        }
     }
 
     @Test

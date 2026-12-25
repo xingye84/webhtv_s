@@ -54,6 +54,8 @@ public final class SyncAggregateAdapter implements WebDavAdapter, AutoCloseable 
         Set<WebDavModule> fileModules = effective;
         if (!includeSharedStorage) {
             fileModules = EnumSet.noneOf(WebDavModule.class);
+            if (effective.contains(WebDavModule.CONFIG)) fileModules.add(WebDavModule.CONFIG);
+            if (effective.contains(WebDavModule.WEB_HOME)) fileModules.add(WebDavModule.WEB_HOME);
             if (effective.contains(WebDavModule.MPV_CONFIG)) fileModules.add(WebDavModule.MPV_CONFIG);
             if (effective.contains(WebDavModule.WALLPAPER)) fileModules.add(WebDavModule.WALLPAPER);
         }

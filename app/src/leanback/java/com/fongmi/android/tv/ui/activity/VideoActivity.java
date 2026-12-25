@@ -3359,7 +3359,7 @@ private boolean runtimeHasSourceBundle;
         }
         mFlagAdapter.toggle(next);
         setEpisodeAdapter(flag.getEpisodes());
-        prepareVodEpisodeUi(flag, next);
+        applyEpisodeDanmakuScope(prepareVodEpisodeUi(flag, next), next);
         mBinding.widget.title.setSelected(true);
         updateHistory(next, false);
         if (startMs > 0) mIntroSkipPlayback.setResumePosition(startMs);
@@ -3421,7 +3421,7 @@ private boolean runtimeHasSourceBundle;
         }
         mFlagAdapter.toggle(next);
         setEpisodeAdapter(flag.getEpisodes());
-        prepareVodEpisodeUi(flag, next);
+        applyEpisodeDanmakuScope(prepareVodEpisodeUi(flag, next), next);
         mBinding.widget.title.setSelected(true);
         updateHistory(next, false);
         if (cutover.startPositionMs() > 0) mIntroSkipPlayback.setResumePosition(cutover.startPositionMs());
@@ -4244,12 +4244,17 @@ private boolean runtimeHasSourceBundle;
         return playFlag;
     }
 
-    private void getPlayer(Flag flag, Episode episode, SiteApi.PreparedVodPlayer prepared) {
-        String playFlag = prepareVodEpisodeUi(flag, episode);
-        player().setDanmakuScope(getHistoryKey(), playFlag, episode.getName());
-        boolean seriesDanmakuEnabled = DanmakuSetting.isSeriesDanmakuEnabled(getHistoryKey());
+    private void applyEpisodeDanmakuScope(String playFlag, Episode episode) {
+        String seriesKey = getHistoryKey();
+        player().setDanmakuScope(seriesKey, playFlag, episode.getName());
+        boolean seriesDanmakuEnabled = DanmakuSetting.isSeriesDanmakuEnabled(seriesKey);
         DanmakuSetting.putShow(seriesDanmakuEnabled);
         player().setDanmakuEnabled(DanmakuSetting.isLoad() && seriesDanmakuEnabled);
+    }
+
+    private void getPlayer(Flag flag, Episode episode, SiteApi.PreparedVodPlayer prepared) {
+        String playFlag = prepareVodEpisodeUi(flag, episode);
+        applyEpisodeDanmakuScope(playFlag, episode);
         SpiderDebug.log("video-flow", "player start key=%s flag=%s episode=%s url=%s", getKey(), playFlag, episode.getName(), episode.getUrl());
         beginPlayerContentRequest(getKey(), playFlag, episode.getUrl());
         mPlaybackFlagKey = playbackFlagKey(flag);

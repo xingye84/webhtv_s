@@ -658,7 +658,7 @@ public final class LanMeshSyncManager {
         private final SyncAggregateAdapter delegate;
         ScopedAdapter(SyncAggregateAdapter delegate) { this.delegate = delegate; }
         @Override public boolean accepts(String key, WebDavModule module) {
-            if (key.startsWith("file/shared/") && !storageAvailable()) return false;
+            if (key.startsWith("file/shared/") && !WebDavModule.isCustomCspKey(key) && !storageAvailable()) return false;
             return LanMeshScope.accepts(key, module, EnumSet.allOf(WebDavModule.class));
         }
         @Override public com.fongmi.android.tv.webdav.WebDavSnapshot capture(Set<WebDavModule> modules) throws Exception {
@@ -686,7 +686,6 @@ public final class LanMeshSyncManager {
         if (!ViewingRecordSyncStore.isEnabled()) copy.remove(WebDavModule.HISTORY);
         if (!storageAvailable()) {
             copy.remove(WebDavModule.SPIDER);
-            copy.remove(WebDavModule.WEB_HOME);
             copy.remove(WebDavModule.LOGIN_STATE);
         }
         return copy;

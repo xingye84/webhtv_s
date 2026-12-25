@@ -10,6 +10,7 @@ import com.github.catvod.utils.Prefers;
 import android.system.StructStat;
 import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.gitcloud.secure.GitCloudTokenStore;
+import com.fongmi.android.tv.setting.CustomCspSetting;
 import com.fongmi.android.tv.setting.Setting;
 import com.fongmi.android.tv.utils.LoginStateSync;
 import com.fongmi.android.tv.utils.SyncFiles;
@@ -20,6 +21,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 public final class WebDavFileAdapter implements WebDavAdapter, AutoCloseable {
+    private static final String CUSTOM_CSP_APP_PATH = "files/" + CustomCspSetting.PRIVATE_DIR;
+
     interface Access {
         File app(); File shared(); File staging(); String packageName();
         List<String> sharedPaths(boolean spider, boolean custom) throws Exception;
@@ -65,15 +68,16 @@ public final class WebDavFileAdapter implements WebDavAdapter, AutoCloseable {
             boolean shared = source.kind.equals("shared");
             String rootGeneration = shared ? access.generation(source.root) : "";
             boolean present = shared ? access.sharedSourcePresent(source.root, file) : file.exists();
+            if (present && source.kind.equals("csp") && !file.isDirectory()) throw new IOException("Site injection source is not a directory");
             if (!present && shared && implicitDefault(source.path, explicit)) {
                 if (source.root.list() == null) throw new IOException("Shared storage cannot be enumerated");
                 if (rootGeneration.isEmpty() || !rootGeneration.equals(access.generation(source.root))) throw new IOException("Shared storage changed during capture");
                 absentImplicitRoots.put("file/shared/" + source.path, source.module);
                 continue;
             }
-            if (!present && source.kind.equals("mpv")) {
+            if (!present && (source.kind.equals("mpv") || source.kind.equals("csp"))) {
                 WebDavFileIO.fingerprint(file);
-                absentImplicitRoots.put("file/mpv", source.module);
+                absentImplicitRoots.put(source.kind.equals("csp") ? WebDavModule.CUSTOM_CSP_KEY : "file/mpv", source.module);
                 continue;
             }
             if (!present && !(source.login && source.app && preferenceName("app/" + source.path) != null && !access.preferences(preferenceName("app/" + source.path)).isEmpty())) {
@@ -102,6 +106,8 @@ public final class WebDavFileAdapter implements WebDavAdapter, AutoCloseable {
 
     private void walk(Source source, String path, Set<WebDavModule> modules, List<String> learned, String binding, Map<String, WebDavItem> items) throws Exception {
         check();
+        if (!source.app && under(path, CustomCspSetting.ARCHIVE_PATH)) return;
+        if (source.kind.equals("csp") && excludedCustomCsp(path)) return;
         File file = WebDavFileIO.resolve(source.root, path);
         String portable = source.app ? "app/" + path : "sdcard/" + path;
         if (!source.app && under(file.getCanonicalPath(), access.app().getCanonicalPath())) return;
@@ -195,8 +201,10 @@ public final class WebDavFileAdapter implements WebDavAdapter, AutoCloseable {
 
     private List<Source> sources(Set<WebDavModule> modules, List<String> learned) throws Exception {
         List<Source> result = new ArrayList<>();
-        for (String path : access.sharedPaths(modules.contains(WebDavModule.SPIDER), modules.contains(WebDavModule.CONFIG) || modules.contains(WebDavModule.WEB_HOME)))
-            result.add(new Source(false, false, "shared", sharedModule(path, modules), access.shared(), path));
+        for (String path : access.sharedPaths(modules.contains(WebDavModule.SPIDER), false)) {
+            if (!under(path, CustomCspSetting.ARCHIVE_PATH)) result.add(new Source(false, false, "shared", WebDavModule.SPIDER, access.shared(), path));
+        }
+        if (WebDavModule.enables(WebDavModule.CUSTOM_CSP_KEY, WebDavModule.CONFIG, modules)) result.add(customCspSource());
         if (modules.contains(WebDavModule.MPV_CONFIG)) result.add(new Source(true, false, "mpv", WebDavModule.MPV_CONFIG, access.app(), "files/mpv"));
         if (modules.contains(WebDavModule.WALLPAPER)) result.add(new Source(true, false, "wallpaper", WebDavModule.WALLPAPER, access.app(), "files"));
         if (modules.contains(WebDavModule.LOGIN_STATE)) for (String path : learned) {
@@ -212,19 +220,30 @@ public final class WebDavFileAdapter implements WebDavAdapter, AutoCloseable {
         boolean app = portable.startsWith("app/");
         if (!app && !portable.startsWith("sdcard/")) return null;
         String path = portable.substring(portable.indexOf('/') + 1);
+        if (app && under(path, CUSTOM_CSP_APP_PATH)) {
+            return !excludedCustomCsp(path) && WebDavModule.enables(WebDavModule.CUSTOM_CSP_KEY, WebDavModule.CONFIG, modules)
+                    ? customCspSource() : null;
+        }
+        if (!app && under(path, CustomCspSetting.ARCHIVE_PATH)) return null;
         File root = app ? access.app() : access.shared();
         File resolved = WebDavFileIO.resolve(root, path);
         if (!app && under(resolved.getCanonicalPath(), access.app().getCanonicalPath())) return null;
         if (app && under(path, "files/mpv")) return new Source(true, false, "mpv", WebDavModule.MPV_CONFIG, root, "files/mpv");
         if (app && path.startsWith("files/wallpaper_")) return new Source(true, false, "wallpaper", WebDavModule.WALLPAPER, root, "files");
         for (String selected : learned) if (under(portable, selected) && !access.excludedLogin(portable)) return new Source(app, true, "login", WebDavModule.LOGIN_STATE, root, selected.substring(selected.indexOf('/') + 1));
-        if (!app && !access.excludedShared(path)) for (String selected : access.sharedPaths(modules.contains(WebDavModule.SPIDER), modules.contains(WebDavModule.CONFIG) || modules.contains(WebDavModule.WEB_HOME)))
-            if (under(path, selected)) return new Source(false, false, "shared", sharedModule(path, modules), root, selected);
+        if (!app && !access.excludedShared(path)) for (String selected : access.sharedPaths(modules.contains(WebDavModule.SPIDER), false))
+            if (under(path, selected)) return new Source(false, false, "shared", WebDavModule.SPIDER, root, selected);
         return null;
     }
 
-    private static WebDavModule sharedModule(String path, Set<WebDavModule> modules) {
-        return under(path, "TV/CustomCsp") ? WebDavModule.CONFIG : WebDavModule.SPIDER;
+    private Source customCspSource() {
+        return new Source(true, false, "csp", WebDavModule.CONFIG, access.app(), CUSTOM_CSP_APP_PATH);
+    }
+
+    private boolean excludedCustomCsp(String path) {
+        String name = path.substring(path.lastIndexOf('/') + 1);
+        return CustomCspSetting.isWriteTemporaryFile(name)
+                || access.excludedShared(CustomCspSetting.ARCHIVE_PATH + path.substring(CUSTOM_CSP_APP_PATH.length()));
     }
 
     private boolean blocked(String portable) {
@@ -241,6 +260,7 @@ public final class WebDavFileAdapter implements WebDavAdapter, AutoCloseable {
 
     private String binding(Source source, List<String> learned) throws Exception {
         File selected = WebDavFileIO.resolve(source.root, source.path);
+        if (source.kind.equals("csp")) return generation(selected, WebDavModule.CUSTOM_CSP_KEY);
         File guard = selected.isDirectory() ? selected : selected.getParentFile();
         String scope = source.kind + ":" + source.path + ":" + String.join("\n", learned) + ":" + String.join("\n", access.sharedPaths(true, true));
         return generation(guard, scope);
@@ -292,6 +312,10 @@ public final class WebDavFileAdapter implements WebDavAdapter, AutoCloseable {
         catch (IllegalArgumentException e) { throw new IOException("Invalid token key", e); }
     }
     private static String portable(String key) throws IOException {
+        if (WebDavModule.isCustomCspKey(key)) {
+            if (key.equals(WebDavModule.CUSTOM_CSP_KEY)) throw new IOException("Expected a site injection file");
+            return "app/" + CUSTOM_CSP_APP_PATH + key.substring(WebDavModule.CUSTOM_CSP_KEY.length());
+        }
         if (key.startsWith("file/shared/")) return "sdcard/" + key.substring(12);
         if (key.startsWith("file/mpv/")) return "app/files/mpv/" + key.substring(9);
         if (key.startsWith("file/wallpaper/")) return "app/files/" + key.substring(15);
@@ -324,6 +348,7 @@ public final class WebDavFileAdapter implements WebDavAdapter, AutoCloseable {
         Source(boolean app, boolean login, String kind, WebDavModule module, File root, String path) { this.app = app; this.login = login; this.kind = kind; this.module = module; this.root = root; this.path = path; }
         String key(String portable) {
             if (kind.equals("shared")) return "file/shared/" + portable.substring(7);
+            if (kind.equals("csp")) return WebDavModule.CUSTOM_CSP_KEY + portable.substring(("app/" + CUSTOM_CSP_APP_PATH).length());
             if (kind.equals("mpv")) return "file/mpv/" + portable.substring("app/files/mpv/".length());
             if (kind.equals("wallpaper")) return "file/wallpaper/" + portable.substring("app/files/".length());
             return "file/login/" + portable;

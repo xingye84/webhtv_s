@@ -12,6 +12,7 @@ import com.fongmi.android.tv.db.AppDatabase;
 import com.fongmi.android.tv.db.dao.HistoryDao;
 import com.fongmi.android.tv.event.RefreshEvent;
 import com.fongmi.android.tv.following.FollowingStore;
+import com.fongmi.android.tv.setting.DanmakuSetting;
 import com.fongmi.android.tv.setting.Setting;
 
 import java.util.ArrayList;
@@ -396,8 +397,10 @@ public final class PlaybackProgressWriter {
                     && (TextUtils.isEmpty(input.siteKey) || TextUtils.isEmpty(input.vodId))) {
                 return PlaybackProgressApplyResult.failed(input, "historyKey、siteKey+vodId或siteKey不能为空");
             }
+            List<String> deletedHistoryKeys = new ArrayList<>();
             outcome = TmdbSeasonProgressStore.runInTransaction(
-                    () -> deleteInternalTransaction(input, filter, remote, userInitiated));
+                    () -> deleteInternalTransaction(input, filter, remote, userInitiated, deletedHistoryKeys));
+            for (String key : deletedHistoryKeys) DanmakuSetting.clearSeriesSettings(key);
         }
         if (outcome.notifyRefresh) RefreshEvent.history();
         if (outcome.notifyDeleted) PlaybackEventCollector.get().onHistoryDeleted(input, outcome.cid);
@@ -408,7 +411,8 @@ public final class PlaybackProgressWriter {
             PlaybackProgressDeleteInput input,
             RemoteSyncConfig filter,
             boolean remote,
-            boolean userInitiated) {
+            boolean userInitiated,
+            List<String> deletedHistoryKeys) {
         if (!userInitiated && Setting.isIncognito()) return DeleteOutcome.plain(PlaybackProgressApplyResult.failed(input, "隐身模式不允许清理"));
         if (input == null) return DeleteOutcome.plain(PlaybackProgressApplyResult.failed((PlaybackProgressDeleteInput) null, "请求体不能为空"));
         input.normalize();
@@ -449,7 +453,7 @@ public final class PlaybackProgressWriter {
                             input, resultKey(input), "本地季度进度更新于删除事件"));
                 }
             }
-            int affected = deleteSeason(cid, input, filter);
+            int affected = deleteSeason(cid, input, filter, userInitiated, deletedHistoryKeys);
             PlaybackProgressApplyResult result = affected > 0
                     ? PlaybackProgressApplyResult.deleted(input, resultKey(input), affected)
                     : PlaybackProgressApplyResult.skipped(input, resultKey(input), "本地记录不存在");
@@ -479,6 +483,7 @@ public final class PlaybackProgressWriter {
             AppDatabase.get().getTmdbSeasonProgressDao().deleteBySource(cid, history.getKey());
             int count = dao.delete(cid, history.getKey());
             if (count <= 0) continue;
+            if (userInitiated) deletedHistoryKeys.add(history.getKey());
             AppDatabase.get().getTrackDao().delete(history.getKey());
             if (TmdbSeasonProgressStore.isEligible(history)) {
                 String identity = history.getCid() + ":" + history.getMediaType() + ":"
@@ -547,7 +552,8 @@ public final class PlaybackProgressWriter {
         return result;
     }
 
-    private static int deleteSeason(int cid, PlaybackProgressDeleteInput input, RemoteSyncConfig filter) {
+    private static int deleteSeason(int cid, PlaybackProgressDeleteInput input, RemoteSyncConfig filter,
+                                    boolean userInitiated, List<String> deletedHistoryKeys) {
         return TmdbSeasonProgressStore.runInTransaction(() -> {
             String mediaType = input.mediaType;
             List<History> histories = AppDatabase.get().getHistoryDao()
@@ -579,7 +585,10 @@ public final class PlaybackProgressWriter {
             }
             for (String key : plan.deleteRouteKeys()) {
                 int count = AppDatabase.get().getHistoryDao().delete(cid, key);
-                if (count > 0) AppDatabase.get().getTrackDao().delete(key);
+                if (count > 0) {
+                    if (userInitiated) deletedHistoryKeys.add(key);
+                    AppDatabase.get().getTrackDao().delete(key);
+                }
                 affected += count;
             }
             return affected;

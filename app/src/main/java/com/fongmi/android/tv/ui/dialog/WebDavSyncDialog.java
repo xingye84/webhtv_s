@@ -292,7 +292,7 @@ public final class WebDavSyncDialog extends BaseBottomSheetDialog {
     }
     static boolean needsFilePermission(java.util.Set<WebDavModule> selected, java.util.List<String> learned, boolean granted) {
         if (granted) return false;
-        if (selected.contains(WebDavModule.CONFIG) || selected.contains(WebDavModule.WEB_HOME) || selected.contains(WebDavModule.SPIDER)) return true;
+        if (selected.contains(WebDavModule.SPIDER)) return true;
         if (selected.contains(WebDavModule.LOGIN_STATE)) for (String path : learned) if (path.startsWith("sdcard/")) return true;
         return false;
     }

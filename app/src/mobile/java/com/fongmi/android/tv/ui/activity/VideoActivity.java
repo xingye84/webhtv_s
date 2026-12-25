@@ -2972,7 +2972,8 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         }
         mFlagAdapter.toggle(next);
         setEpisodeAdapter(flag.getEpisodes());
-        prepareVodEpisodeUi(flag, next);
+        String playFlag = prepareVodEpisodeUi(flag, next);
+        owner.setDanmakuScope(getHistoryKey(), playFlag, next.getName());
         mBinding.control.title.setSelected(true);
         updateHistory(next, false);
         if (startMs > 0) mIntroSkipPlayback.setResumePosition(startMs);
@@ -3034,7 +3035,8 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         }
         mFlagAdapter.toggle(next);
         setEpisodeAdapter(flag.getEpisodes());
-        prepareVodEpisodeUi(flag, next);
+        String playFlag = prepareVodEpisodeUi(flag, next);
+        player().setDanmakuScope(getHistoryKey(), playFlag, next.getName());
         mBinding.control.title.setSelected(true);
         updateHistory(next, false);
         if (cutover.startPositionMs() > 0) mIntroSkipPlayback.setResumePosition(cutover.startPositionMs());
