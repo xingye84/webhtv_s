@@ -70,6 +70,7 @@ import com.fongmi.android.tv.ui.helper.TouchOptimizationHelper;
 import com.fongmi.android.tv.ui.custom.CustomRowPresenter;
 import com.fongmi.android.tv.ui.custom.CustomSelector;
 import com.fongmi.android.tv.ui.custom.CustomTitleView;
+import com.fongmi.android.tv.ui.custom.RecyclerSafe;
 import com.fongmi.android.tv.ui.dialog.CustomCspDialog;
 import com.fongmi.android.tv.ui.dialog.HistoryDialog;
 import com.fongmi.android.tv.ui.dialog.ExitConfirmDialog;
@@ -85,6 +86,7 @@ import com.fongmi.android.tv.utils.Clock;
 import com.fongmi.android.tv.utils.CrashRestartMode;
 import com.fongmi.android.tv.utils.PreviousProcessCrashRecovery;
 import com.fongmi.android.tv.utils.FileChooser;
+import com.fongmi.android.tv.utils.ImgUtil;
 import com.fongmi.android.tv.utils.KeyUtil;
 import com.fongmi.android.tv.utils.Notify;
 import com.fongmi.android.tv.utils.PermissionUtil;
@@ -149,6 +151,7 @@ public class HomeActivity extends BaseActivity implements ExitConfirmDialog.List
     private boolean mPendingCategoryCleanup;
     private boolean mPendingContentRefresh;
     private boolean mPendingContentRefreshForceNative;
+    private boolean mCallbackInvalidated;
     private int focusGeneration;
     private Runnable mPendingTypeUpdate;
     private boolean mTypeUpdatePosted;
@@ -156,11 +159,14 @@ public class HomeActivity extends BaseActivity implements ExitConfirmDialog.List
     private final Runnable mTypeSwitch = this::switchType;
     private final Runnable mWebConfirmLongPress = this::triggerWebFocusedLongPress;
     private final Runnable mDelayedInitConfig = this::initConfig;
+    private final Runnable mPrewarmWebRunnable = this::prewarmWebView;
     private final Runnable mDelayedPermissionRequest = () -> {
-        if (!isFinishing() && !isDestroyed()) PermissionUtil.requestNotify(this);
+        if (!canAcceptConfigCallback()) return;
+        PermissionUtil.requestNotify(this);
     };
     private final Runnable mDelayedDlnaStart = () -> {
-        if (!isFinishing() && !isDestroyed()) DLNARendererService.start(this);
+        if (!canAcceptConfigCallback()) return;
+        DLNARendererService.start(this);
     };
 
     private Site getHome() {
@@ -228,6 +234,7 @@ public class HomeActivity extends BaseActivity implements ExitConfirmDialog.List
     }
 
     private void initAfterFirstFrame() {
+        if (!canAcceptConfigCallback()) return;
         StartupTrace.marker("home.after_predraw");
         SpiderDebug.log("startup", "home first frame cost=%sms", System.currentTimeMillis() - App.time());
         App.post(mDelayedInitConfig, 80);
@@ -265,12 +272,15 @@ public class HomeActivity extends BaseActivity implements ExitConfirmDialog.List
         mBinding.recycler.addOnChildViewHolderSelectedListener(new OnChildViewHolderSelectedListener() {
             @Override
             public void onChildViewHolderSelected(@NonNull RecyclerView parent, @Nullable RecyclerView.ViewHolder child, int position, int subposition) {
-                if (!isCategoryVisible()) {
-                    boolean headerVisible = isTopRow(position);
-                    updateTypeRecyclerVisibility(headerVisible);
-                    updateToolbarVisibility(headerVisible);
-                }
-                if (mPresenter.isDelete()) setHistoryDelete(false);
+                RecyclerSafe.run(mBinding.recycler, () -> {
+                    if (!isCategoryVisible()) {
+                        int current = mBinding.recycler.getSelectedPosition();
+                        boolean headerVisible = isTopRow(current == RecyclerView.NO_POSITION ? position : current);
+                        updateTypeRecyclerVisibility(headerVisible);
+                        updateToolbarVisibility(headerVisible);
+                    }
+                    if (mPresenter.isDelete()) setHistoryDelete(false);
+                });
             }
         });
         mBinding.typeRecycler.addOnChildViewHolderSelectedListener(new OnChildViewHolderSelectedListener() {
@@ -796,27 +806,46 @@ public class HomeActivity extends BaseActivity implements ExitConfirmDialog.List
     }
 
     private void initConfig() {
+        if (!canAcceptConfigCallback()) return;
         PreviousProcessCrashRecovery.checkBeforeConfig(this, this::loadConfig);
     }
 
     private void loadConfig() {
+        if (!canAcceptConfigCallback()) return;
         if (CrashRestartMode.consume()) {
             SpiderDebug.log("startup", "skip config load once after crash restart");
             showContent();
             return;
         }
         SpiderDebug.log("startup", "config load start cost=%sms", System.currentTimeMillis() - App.time());
-        VodConfig.get().init().load(getCallback());
+        VodConfig.get().init().startupLoad(getCallback());
         LiveConfig.get().init().load();
         WallConfig.get().init();
     }
 
+    boolean canAcceptConfigCallback() {
+        return !mCallbackInvalidated && !isFinishing() && !isDestroyed();
+    }
+
+    Callback getCallbackForTest() {
+        return getCallback();
+    }
+
     private Callback getCallback() {
         return new Callback() {
+            // startupLoad 复用已加载的配置时只回调 success，不会发出需要去重的 VOD 事件。
+            private boolean loadStarted;
+
+            @Override
+            public void start() {
+                loadStarted = true;
+            }
+
             @Override
             public void success() {
+                if (!canAcceptConfigCallback()) return;
                 SpiderDebug.log("startup", "config load success cost=%sms", System.currentTimeMillis() - App.time());
-                skipNextVodConfigRefresh = true;
+                if (loadStarted) skipNextVodConfigRefresh = true;
                 showContent();
             }
 
@@ -831,6 +860,7 @@ public class HomeActivity extends BaseActivity implements ExitConfirmDialog.List
              */
             @Override
             public void noConfig() {
+                if (!canAcceptConfigCallback()) return;
                 SpiderDebug.log("startup", "no vod config configured");
                 skipNextVodConfigRefresh = true;
                 showNoConfig();
@@ -838,6 +868,7 @@ public class HomeActivity extends BaseActivity implements ExitConfirmDialog.List
 
             @Override
             public void error(String msg) {
+                if (!canAcceptConfigCallback()) return;
                 SpiderDebug.log("startup", "config load error cost=%sms msg=%s", System.currentTimeMillis() - App.time(), msg);
                 Notify.show(msg);
                 skipNextVodConfigRefresh = true;
@@ -865,6 +896,7 @@ public class HomeActivity extends BaseActivity implements ExitConfirmDialog.List
     }
 
     private void showContent() {
+        if (!canAcceptConfigCallback()) return;
         SpiderDebug.log("startup", "home showContent start cost=%sms", System.currentTimeMillis() - App.time());
         mBinding.progressLayout.showContent();
         checkAction(getIntent());
@@ -874,12 +906,13 @@ public class HomeActivity extends BaseActivity implements ExitConfirmDialog.List
         getHistory();
         getVideo();
         setFocus();
-        App.post(this::prewarmWebView, 1500);
+        App.removeCallbacks(mPrewarmWebRunnable);
+        App.post(mPrewarmWebRunnable, 1500);
         SpiderDebug.log("startup", "home showContent end cost=%sms", System.currentTimeMillis() - App.time());
     }
 
     private void prewarmWebView() {
-        if (isFinishing() || mWeb != null) return;
+        if (!canAcceptConfigCallback() || mWeb != null) return;
         boolean hasWebHome = VodConfig.get().getSites().stream().anyMatch(Site::hasHomePage);
         if (!hasWebHome) return;
         SpiderDebug.log("startup", "webview prewarm start cost=%sms", System.currentTimeMillis() - App.time());
@@ -891,6 +924,7 @@ public class HomeActivity extends BaseActivity implements ExitConfirmDialog.List
         LiveConfig.load(Config.find(url, 1), new Callback() {
             @Override
             public void success() {
+                if (!canAcceptConfigCallback()) return;
                 LiveActivity.start(getActivity());
             }
         });
@@ -1144,6 +1178,7 @@ public class HomeActivity extends BaseActivity implements ExitConfirmDialog.List
     public void onConfigEvent(ConfigEvent event) {
         switch (event.type()) {
             case VOD:
+                ImgUtil.clearFailed();
                 if (skipNextVodConfigRefresh) {
                     skipNextVodConfigRefresh = false;
                     SpiderDebug.log("startup", "skip duplicate vod config refresh");
@@ -1227,11 +1262,13 @@ public class HomeActivity extends BaseActivity implements ExitConfirmDialog.List
         return new Callback() {
             @Override
             public void success() {
+                if (!canAcceptConfigCallback()) return;
                 onCastEvent(event);
             }
 
             @Override
             public void error(String msg) {
+                if (!canAcceptConfigCallback()) return;
                 Notify.show(msg);
             }
         };
@@ -1289,8 +1326,10 @@ public class HomeActivity extends BaseActivity implements ExitConfirmDialog.List
         if (item == null || item.isHome() || !isCurrentCategory(item)) return;
         item.setFilter(!item.getFilter());
         mFolder.toggleFilter(item.getFilter());
-        int position = mTypeAdapter.indexOf(item);
-        if (position >= 0) mTypeAdapter.notifyItemRangeChanged(position, 1);
+        RecyclerSafe.run(mBinding.typeRecycler, () -> {
+            int position = mTypeAdapter.indexOf(item);
+            if (position >= 0) mTypeAdapter.notifyItemRangeChanged(position, 1);
+        });
     }
 
     @Override
@@ -1436,16 +1475,19 @@ public class HomeActivity extends BaseActivity implements ExitConfirmDialog.List
         VodConfig.get().clear("leanback-home-reload").config(getConfig()).load(new Callback() {
             @Override
             public void start() {
+                if (!canAcceptConfigCallback()) return;
                 mBinding.progressLayout.showProgress();
             }
 
             @Override
             public void success() {
+                if (!canAcceptConfigCallback()) return;
                 showContent();
             }
 
             @Override
             public void error(String msg) {
+                if (!canAcceptConfigCallback()) return;
                 Notify.show(msg);
                 showContent();
             }
@@ -1463,6 +1505,7 @@ public class HomeActivity extends BaseActivity implements ExitConfirmDialog.List
     }
 
     private void loadVodConfig(Config config) {
+        if (!canAcceptConfigCallback()) return;
         String previousVodUrl = VodConfig.getUrl();
         VodConfig.load(config, getCallback());
         if (!ConfigSyncPolicy.shouldSyncLive(previousVodUrl, LiveConfig.getUrl())) return;
@@ -1660,30 +1703,42 @@ public class HomeActivity extends BaseActivity implements ExitConfirmDialog.List
     }
 
     private void cancelPendingStartupTasks() {
+        mCallbackInvalidated = true;
+        App.removeCallbacks(mPrewarmWebRunnable);
         App.removeCallbacks(mDelayedInitConfig, mDelayedPermissionRequest, mDelayedDlnaStart);
+    }
+
+    static boolean shouldReleaseServicesOnDestroy(boolean finishing, boolean changingConfigurations, boolean playbackRunning, boolean anotherActivityActive) {
+        return finishing && !changingConfigurations && !playbackRunning && !anotherActivityActive;
     }
 
     @Override
     protected void onDestroy() {
+        cancelPendingStartupTasks();
         PreviousProcessCrashRecovery.release(this);
         invalidatePendingFocusRequests();
         if (mFolder != null) mFolder.clearContentFocusRequest();
         mBinding.typeRecycler.removeCallbacks(mTypeSwitch);
-        cancelPendingStartupTasks();
         if (mWeb != null) mWeb.destroy();
-        DLNARendererService.stop(this);
-        LiveConfig.get().clear();
-        VodConfig.get().clear("leanback-home-destroy");
+        if (mClock != null) mClock.release();
+        boolean recreating = isChangingConfigurations();
+        boolean anotherActivityActive = App.activity() != null && App.activity() != this;
+        boolean genuineExit = shouldReleaseServicesOnDestroy(isFinishing(), recreating, PlaybackService.isRunning(), anotherActivityActive);
+        if (genuineExit) {
+            DLNARendererService.stop(this);
+            LiveConfig.get().clear();
+            VodConfig.get().clear("leanback-home-destroy");
+            OkHttp.get().clear();
+            Source.get().exit();
+            Server.get().stop();
+        }
         if (AutoBackupPolicy.shouldRun(
                 Setting.isAutoBackup(),
                 Setting.hasFileAccess(),
                 isFinishing(),
-                isChangingConfigurations())) {
+                recreating)) {
             AppDatabase.autoBackup();
         }
-        OkHttp.get().clear();
-        Source.get().exit();
-        Server.get().stop();
         super.onDestroy();
     }
 
