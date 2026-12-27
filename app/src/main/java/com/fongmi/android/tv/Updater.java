@@ -41,6 +41,7 @@ import org.json.JSONObject;
 
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.IOException;
 import java.lang.ref.WeakReference;
 import java.security.MessageDigest;
 import java.util.Arrays;
@@ -74,6 +75,7 @@ public class Updater implements UpdateTransfer.Callback, UpdateListener {
     private WeakReference<FragmentActivity> activityRef;
     private UpdateDialog dialog;
     private UpdateTransfer transfer;
+    private File downloadFile;
     private List<UpdateTarget> routes;
     private int routeIndex;
     private Update stable;
@@ -95,13 +97,21 @@ public class Updater implements UpdateTransfer.Callback, UpdateListener {
         return INSTANCE;
     }
 
-    /** Reports an in-flight APK download so cache cleanup can preserve {@code update.apk}. */
+    /** Reports an in-flight APK download. */
     public static boolean isDownloading() {
         return INSTANCE.downloading;
     }
 
-    private File getFile() {
-        return Path.cache("update.apk");
+    static File prepareDownloadFile(File directory) throws IOException {
+        if (!directory.isDirectory() && !directory.mkdirs()) throw new IOException("Unable to create update directory");
+        File[] old = directory.listFiles(file -> file.isFile() && file.getName().endsWith(".apk"));
+        if (old != null) {
+            for (File file : old) {
+                if (!file.delete()) Log.w(TAG, "update_cleanup_failed file=" + file.getName());
+            }
+        }
+        // The installer receives a FileProvider URI based on this name.
+        return File.createTempFile("update-", ".apk", directory);
     }
 
     private String getName() {
@@ -435,6 +445,7 @@ public class Updater implements UpdateTransfer.Callback, UpdateListener {
     }
 
     private void startUpdate(View view) {
+        if (downloading) return;
         downloading = true;
         canceled = false;
         routes = getRoutes(selected);
@@ -445,8 +456,18 @@ public class Updater implements UpdateTransfer.Callback, UpdateListener {
             Notify.show(R.string.update_download_source_unavailable);
             return;
         }
+        Path.clear(Path.cache("update.apk"));
+        try {
+            downloadFile = prepareDownloadFile(Path.files("updates"));
+        } catch (IOException e) {
+            Log.w(TAG, "update_download_file_failed", e);
+            downloading = false;
+            routes = null;
+            view.setEnabled(true);
+            Notify.show(R.string.update_download_invalid);
+            return;
+        }
         resetProgress();
-        Path.clear(getFile());
         setDialogProgress(0, 0, selected.size, 0, 0);
         startNextDownload();
     }
@@ -464,13 +485,13 @@ public class Updater implements UpdateTransfer.Callback, UpdateListener {
     private void startNextDownload() {
         if (routes == null || routeIndex >= routes.size()) return;
         UpdateTarget target = routes.get(routeIndex++);
-        transfer = target.kind == UpdateTarget.Kind.OCI ? new OciUpdateTransfer(target, getFile()) : new HttpUpdateTransfer(target.url, getFile(), selected == null ? 0 : selected.size);
+        transfer = target.kind == UpdateTarget.Kind.OCI ? new OciUpdateTransfer(target, downloadFile) : new HttpUpdateTransfer(target.url, downloadFile, selected == null ? 0 : selected.size);
         transfer.start(this);
     }
 
     private boolean retryFallback() {
         if (canceled || selected == null || routes == null || routeIndex >= routes.size()) return false;
-        Path.clear(getFile());
+        Path.clear(downloadFile);
         resetProgress();
         setDialogProgress(0, 0, selected.size, 0, 0);
         startNextDownload();
@@ -548,13 +569,13 @@ public class Updater implements UpdateTransfer.Callback, UpdateListener {
 
     @Override
     public void success(File file) {
-        if (canceled) return;
+        if (canceled || !file.equals(downloadFile)) return;
         transfer = null;
         Update target = selected;
         Task.execute(() -> {
             String error = validate(file, target);
             App.post(() -> {
-                if (canceled) return;
+                if (canceled || !file.equals(downloadFile)) return;
                 downloading = false;
                 resetProgress();
                 if (!TextUtils.isEmpty(error)) {
