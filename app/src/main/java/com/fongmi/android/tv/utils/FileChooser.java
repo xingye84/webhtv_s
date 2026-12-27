@@ -83,9 +83,10 @@ public class FileChooser {
         intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, allowMultiple);
         intent.putExtra("android.content.extra.SHOW_ADVANCED", true);
         List<ResolveInfo> resolveInfos = App.get().getPackageManager().queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY);
-        boolean useSystemPicker = preferSystemPicker
+        // TV document pickers can resolve the intent but show an empty file list.
+        boolean useSystemPicker = !Util.isLeanback() && (preferSystemPicker
                 ? resolveInfos.stream().anyMatch(info -> !info.activityInfo.packageName.contains("frameworkpackagestubs"))
-                : !Util.isLeanback() && !resolveInfos.isEmpty() && !resolveInfos.get(0).activityInfo.packageName.contains("frameworkpackagestubs");
+                : !resolveInfos.isEmpty() && !resolveInfos.get(0).activityInfo.packageName.contains("frameworkpackagestubs"));
         if (!useSystemPicker) {
             launcher.launch(new Intent(App.get(), FileActivity.class));
         } else {
