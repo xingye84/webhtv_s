@@ -67,8 +67,7 @@ public class PermissionUtil {
     }
 
     private static boolean shouldRequestFileManager() {
-        return App.get().getApplicationInfo().targetSdkVersion >= Build.VERSION_CODES.R
-                && shouldRequestFileManager(Build.VERSION.SDK_INT, Setting.hasFileManager());
+        return shouldRequestFileManager(Build.VERSION.SDK_INT, Setting.hasFileManager());
     }
 
     public static boolean shouldRequestFileManager(int sdkInt, boolean managerAvailable) {
