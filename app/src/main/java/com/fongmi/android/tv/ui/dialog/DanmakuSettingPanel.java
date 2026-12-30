@@ -5,6 +5,8 @@ import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
@@ -62,6 +64,9 @@ final class DanmakuSettingPanel {
 
     private final DialogDanmakuSettingBinding binding;
     @Nullable private final PlayerManager player;
+    private final Handler repeatHandler = new Handler(Looper.getMainLooper());
+    private int repeatingKeyCode = KeyEvent.KEYCODE_UNKNOWN;
+    private Runnable repeatAdjustment;
     private final DanmakuFontSelector fontSelector;
     private final LongConsumer timeOffsetListener = this::onTimeOffsetChanged;
     private final View.OnLayoutChangeListener fontGroupLayoutListener = (v, l, t, r, b, ol, ot, or, ob) -> updateFontGroupFocusNavigation();
@@ -228,6 +233,47 @@ final class DanmakuSettingPanel {
             boolean seriesWide = player.hasDanmakuSeriesTimeOffset();
             if (binding.timing.applySeriesOffset.isChecked() != seriesWide) binding.timing.applySeriesOffset.setChecked(seriesWide);
         });
+        if (Util.isLeanback()) {
+            slider.setOnKeyListener((view, keyCode, event) -> handleTimeOffsetKey(slider, label, formatter, keyCode, event));
+        }
+    }
+
+    private boolean handleTimeOffsetKey(Slider slider, TextView label, Function<Float, String> formatter, int keyCode, KeyEvent event) {
+        if (keyCode != KeyEvent.KEYCODE_DPAD_LEFT && keyCode != KeyEvent.KEYCODE_DPAD_RIGHT) return false;
+        if (event.getAction() == KeyEvent.ACTION_UP) {
+            if (keyCode == repeatingKeyCode) stopTimeOffsetRepeat();
+            return true;
+        }
+        if (event.getAction() != KeyEvent.ACTION_DOWN) return true;
+        if (event.getRepeatCount() == 0) {
+            stopTimeOffsetRepeat();
+            adjustTimeOffset(slider, label, formatter, keyCode, 1_000f);
+            repeatingKeyCode = keyCode;
+            repeatAdjustment = new Runnable() {
+                @Override
+                public void run() {
+                    if (repeatingKeyCode != keyCode) return;
+                    adjustTimeOffset(slider, label, formatter, keyCode, 5_000f);
+                    repeatHandler.postDelayed(this, 180L);
+                }
+            };
+            repeatHandler.postDelayed(repeatAdjustment, 450L);
+        }
+        return true;
+    }
+
+    private void adjustTimeOffset(Slider slider, TextView label, Function<Float, String> formatter, int keyCode, float amount) {
+        float direction = keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ? 1f : -1f;
+        float value = Math.max(slider.getValueFrom(), Math.min(slider.getValueTo(), slider.getValue() + direction * amount));
+        slider.setValue(value);
+        label.setText(formatter.apply(value));
+        if (isPlayerAvailable()) player.setDanmakuTimeOffsetMs((long) value);
+    }
+
+    private void stopTimeOffsetRepeat() {
+        if (repeatAdjustment != null) repeatHandler.removeCallbacks(repeatAdjustment);
+        repeatAdjustment = null;
+        repeatingKeyCode = KeyEvent.KEYCODE_UNKNOWN;
     }
 
     private void onTimeOffsetChanged(long offsetMs) {
